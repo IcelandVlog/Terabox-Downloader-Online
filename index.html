@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TeraBox API Client</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --fg: #1c1f24;
+        --muted: #5b6370;
+        --card: #ffffff;
+        --border: #d9dde3;
+        --accent: #2563eb;
+        --danger: #b42318;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #0f1216;
+          --fg: #e8ebef;
+          --muted: #9aa3ae;
+          --card: #171b21;
+          --border: #2a3039;
+          --accent: #60a5fa;
+          --danger: #f97066;
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #0f1216;
+        --fg: #e8ebef;
+        --muted: #9aa3ae;
+        --card: #171b21;
+        --border: #2a3039;
+        --accent: #60a5fa;
+        --danger: #f97066;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+      h1 {
+        font-size: 1.6rem;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0 0 24px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 12px 0 6px;
+      }
+      label:first-child {
+        margin-top: 0;
+      }
+      input[type="text"],
+      input[type="url"],
+      input[type="password"] {
+        width: 100%;
+        padding: 10px 12px;
+        font: inherit;
+        color: var(--fg);
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 0.875rem;
+        margin: 6px 0 0;
+      }
+      button {
+        margin-top: 16px;
+        padding: 10px 18px;
+        font: inherit;
+        font-weight: 600;
+        color: #fff;
+        background: var(--accent);
+        border: 0;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: progress;
+      }
+      .error {
+        color: var(--danger);
+        border-color: var(--danger);
+      }
+      .file {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 12px 0;
+        border-top: 1px solid var(--border);
+      }
+      .file:first-of-type {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .file-name {
+        font-weight: 600;
+        word-break: break-all;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 0.95rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-size: 0.85rem;
+        background: var(--bg);
+        padding: 2px 6px;
+        border-radius: 4px;
+        word-break: break-all;
+      }
+      @media (max-width: 480px) {
+        main {
+          padding: 16px 12px 32px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>TeraBox API Client</h1>
+      <p class="sub">
+        Paste a public TeraBox share link to get its files, stream links and downloads from your own
+        Worker.
+      </p>
+
+      <section class="card">
+        <label for="apiBase">Worker URL</label>
+        <input
+          id="apiBase"
+          type="url"
+          placeholder="https://terabox-api.your-subdomain.workers.dev"
+          autocomplete="off"
+        />
+        <p class="hint">Your deployed Cloudflare Worker. Saved in this browser only.</p>
+
+        <label for="link">Share link</label>
+        <input
+          id="link"
+          type="text"
+          placeholder="https://terabox.com/s/1EXAMPLE"
+          autocomplete="off"
+        />
+
+        <label for="password">Password (optional)</label>
+        <input id="password" type="password" autocomplete="off" />
+
+        <button id="go" type="button">Resolve</button>
+      </section>
+
+      <section id="result" aria-live="polite"></section>
+    </main>
+
+    <script>
+      (function () {
+        var STORAGE_KEY = "terabox_api_base";
+        var apiInput = document.getElementById("apiBase");
+        var linkInput = document.getElementById("link");
+        var passwordInput = document.getElementById("password");
+        var button = document.getElementById("go");
+        var result = document.getElementById("result");
+
+        try {
+          apiInput.value = localStorage.getItem(STORAGE_KEY) || "";
+        } catch (e) {
+          /* storage blocked: the field just starts empty */
+        }
+
+        function baseUrl() {
+          return apiInput.value.trim().replace(/\/+$/, "");
+        }
+
+        function el(tag, className, text) {
+          var node = document.createElement(tag);
+          if (className) node.className = className;
+          if (text !== undefined) node.textContent = text;
+          return node;
+        }
+
+        function link(href, label) {
+          var a = el("a", null, label);
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          return a;
+        }
+
+        function showError(message) {
+          result.replaceChildren(el("div", "card error", message));
+        }
+
+        function render(data) {
+          var base = baseUrl();
+          var files = data.files || [];
+          var card = el("section", "card");
+          var share = data.share || {};
+          card.appendChild(
+            el(
+              "div",
+              "meta",
+              "Share " +
+                (share.id || "") +
+                " · " +
+                files.length +
+                " file(s)" +
+                (share.truncated ? " · list truncated" : ""),
+            ),
+          );
+
+          if (files.length === 0) {
+            card.appendChild(el("p", null, "No files found in this share."));
+          }
+
+          files.forEach(function (f) {
+            var item = el("div", "file");
+            item.appendChild(el("div", "file-name", f.file_name || "(unnamed)"));
+            item.appendChild(
+              el("div", "meta", (f.file_size || "") + (f.mime_type ? " · " + f.mime_type : "")),
+            );
+
+            var links = el("div", "links");
+            if (f.stream_url) links.appendChild(link(f.stream_url, "Stream"));
+            if (f.download_url) links.appendChild(link(f.download_url, "Download"));
+            if (f.hls_url) links.appendChild(link(f.hls_url, "HLS (MKV/AVI)"));
+            item.appendChild(links);
+            card.appendChild(item);
+          });
+
+          result.replaceChildren(card);
+        }
+
+        async function resolve() {
+          var base = baseUrl();
+          var shareLink = linkInput.value.trim();
+          if (!base) return showError("Enter your Worker URL first.");
+          if (!shareLink) return showError("Paste a TeraBox share link.");
+
+          try {
+            localStorage.setItem(STORAGE_KEY, base);
+          } catch (e) {
+            /* ignore */
+          }
+
+          var params = new URLSearchParams({ link: shareLink });
+          var pw = passwordInput.value;
+          if (pw) params.set("password", pw);
+
+          button.disabled = true;
+          button.textContent = "Resolving…";
+          result.replaceChildren();
+          try {
+            var res = await fetch(base + "/api/resolve?" + params.toString());
+            var body = await res.json().catch(function () {
+              return null;
+            });
+            if (!res.ok || !body || body.status !== "success") {
+              var msg =
+                body && body.error
+                  ? body.error.code + ": " + body.error.message
+                  : "Request failed (" + res.status + ")";
+              return showError(msg);
+            }
+            render(body);
+          } catch (err) {
+            showError(
+              "Could not reach the Worker. Check the URL and that it is deployed. (" +
+                err.message +
+                ")",
+            );
+          } finally {
+            button.disabled = false;
+            button.textContent = "Resolve";
+          }
+        }
+
+        button.addEventListener("click", resolve);
+        linkInput.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") resolve();
+        });
+      })();
+    </script>
+  </body>
+</html>
